@@ -111,6 +111,13 @@ export function v1Route({
       const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
       scrapeRequest.staticCookies =
         (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
+      if (scrapeRequest.staticCookies) {
+        // A static cookie set may use the tier-1 HTTP replay path: the cached
+        // session's cookie jar (cf_clearance + the static set) is replayed over
+        // plain HTTP without a browser (same-UA, proof-checked). Dynamic caller
+        // cookies keep the builder's skipHttp (tier-2+ browser replay only).
+        scrapeRequest.skipHttp = Boolean(scrapeReq.returnScreenshot || scrapeReq.returnOnlyCookies)
+      }
       let deps = orchestratorDeps()
       const sessionId = scrapeReq.session
       if (!sessionId && !scrapeRequest.proxy && deps.minTier !== 4 && deps.proxyPool?.size) {
