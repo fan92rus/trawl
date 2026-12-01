@@ -109,7 +109,8 @@ export function v1Route({
       // set through the `cookies` field on every request, and the session cache may
       // fingerprint it (ScrapeRequest.staticCookies).
       const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
-      scrapeRequest.staticCookies = (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
+      scrapeRequest.staticCookies =
+        (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
       let deps = orchestratorDeps()
       const sessionId = scrapeReq.session
       if (!sessionId && !scrapeRequest.proxy && deps.minTier !== 4 && deps.proxyPool?.size) {

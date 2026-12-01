@@ -48,7 +48,8 @@ export function scrapeRoute(
       // set through the `cookies` field on every request, and the session cache may
       // fingerprint it (ScrapeRequest.staticCookies).
       const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
-      req.staticCookies = (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
+      req.staticCookies =
+        (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
       const sanitized = { ...req, headers: sanitizeHeaders(req.headers) }
       const orchestratorDeps = deps()
       scraperStarted = true
