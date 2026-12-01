@@ -7,7 +7,7 @@ import {
   flareSolverrError,
   scrapeWithCookieFallback,
 } from "../adapters/flaresolverr"
-import { FLARESOLVERR_COOKIE_FALLBACK, withUserCookies } from "../config"
+import { FLARESOLVERR_COOKIE_FALLBACK, userCookiesForHost, withUserCookies } from "../config"
 import { getDeps, getPool } from "../deps"
 import { log, requestId, safeUrl } from "../logger"
 import { type MetricsStore, metrics } from "../metrics"
@@ -104,9 +104,12 @@ export function v1Route({
       const callerCookies = normalizeRequestCookies(scrapeReq.cookies, host)
       scrapeReq.cookies = withUserCookies(host, callerCookies)
       const scrapeRequest = buildScrapeRequestFromFlareSolverr(scrapeReq)
-      // A purely configured (no caller-supplied) cookie set is stable across calls:
-      // allow the session cache to fingerprint it (ScrapeRequest.staticCookies).
-      scrapeRequest.staticCookies = (callerCookies?.length ?? 0) === 0
+      // The cookie set is static when every caller cookie matches the configured
+      // per-domain set (USER_COOKIES_JSON): the flaresolverr-proxy re-sends the same
+      // set through the `cookies` field on every request, and the session cache may
+      // fingerprint it (ScrapeRequest.staticCookies).
+      const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
+      scrapeRequest.staticCookies = (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
       let deps = orchestratorDeps()
       const sessionId = scrapeReq.session
       if (!sessionId && !scrapeRequest.proxy && deps.minTier !== 4 && deps.proxyPool?.size) {

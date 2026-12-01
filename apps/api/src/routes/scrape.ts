@@ -4,7 +4,7 @@ import { RequestValidationError, ScrapeError, sanitizeHeaders, scrape, validateS
 import type { ExtractResponse, ReadResponse, ScrapeRequest } from "@trawl/types"
 import { type Context, Elysia } from "elysia"
 import { flareSolverrError } from "../adapters/flaresolverr"
-import { withUserCookies } from "../config"
+import { userCookiesForHost, withUserCookies } from "../config"
 import { getDeps, getPool } from "../deps"
 import { type MetricsStore, metrics } from "../metrics"
 import { preparePageOperation } from "../pageContent/options"
@@ -43,9 +43,12 @@ export function scrapeRoute(
       const host = URL.parse(req.url)?.hostname
       const callerCookies = normalizeRequestCookies(req.cookies, host)
       req.cookies = withUserCookies(host, callerCookies)
-      // A purely configured (no caller-supplied) cookie set is stable across calls:
-      // allow the session cache to fingerprint it (ScrapeRequest.staticCookies).
-      req.staticCookies = (callerCookies?.length ?? 0) === 0
+      // The cookie set is static when every caller cookie matches the configured
+      // per-domain set (USER_COOKIES_JSON): the flaresolverr-proxy re-sends the same
+      // set through the `cookies` field on every request, and the session cache may
+      // fingerprint it (ScrapeRequest.staticCookies).
+      const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
+      req.staticCookies = (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
       const sanitized = { ...req, headers: sanitizeHeaders(req.headers) }
       const orchestratorDeps = deps()
       scraperStarted = true
