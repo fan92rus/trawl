@@ -111,6 +111,10 @@ export function v1Route({
       const staticByName = new Map((userCookiesForHost(host ?? "") ?? []).map((c) => [c.name, c.value] as const))
       scrapeRequest.staticCookies =
         (callerCookies ?? []).length === 0 || (callerCookies ?? []).every((c) => staticByName.get(c.name) === c.value)
+      log.v1.info(
+        { host, caller: (callerCookies ?? []).length, staticSet: staticByName.size, flag: scrapeRequest.staticCookies },
+        "static-cookie flag debug",
+      )
       let deps = orchestratorDeps()
       const sessionId = scrapeReq.session
       if (!sessionId && !scrapeRequest.proxy && deps.minTier !== 4 && deps.proxyPool?.size) {

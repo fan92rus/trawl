@@ -851,6 +851,9 @@ async function scrapeWithinBudget(
       emit(crossed3 ? crossedTiming(t3, crossed3) : t3)
       if (hasUsablePayload(t3) && !crossed3) {
         const cookies: Cookie[] = t3.cookies ?? []
+        console.log(
+          `[orchestrator] save-gate debug: cacheAllowed=${cacheAllowed} cookies=${cookies.length} cacheKey=${cacheKey} staticCookies=${staticCookies} minTier=${minTier} privateRequest=${privateRequest}`,
+        )
         if (cookies.length > 0 && cacheAllowed) {
           await deps.saveSession(cacheKey, {
             cookies,
