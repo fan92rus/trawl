@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { BrowserHandle } from "@trawl/browser"
 import { FINGERPRINT, FINGERPRINT_POOL, PoolExhaustedError } from "@trawl/browser"
 import type {
@@ -141,6 +142,19 @@ const failureReason = (result: TierResult, crossedHost?: string): string => {
   return result.status === "success" ? "success-without-payload" : result.status
 }
 
+// Stable fingerprint of a static cookie set: namespaced into the session-cache key so
+// that a changed USER_COOKIES_JSON set never reuses a session saved for another set.
+const cookieSetFingerprint = (cookies: Array<{ name: string; value: string }>): string =>
+  createHash("sha256")
+    .update(
+      cookies
+        .map((c) => `${c.name}=${c.value}`)
+        .sort()
+        .join("\n"),
+    )
+    .digest("hex")
+    .slice(0, 12)
+
 export async function scrape(
   req: ScrapeRequest,
   deps: OrchestratorDeps,
@@ -255,7 +269,11 @@ async function scrapeWithinBudget(
   const maxTier = req.maxTier ?? 4
   if (req.cookies !== undefined) normalizeInputCookies(req.cookies, req.url)
   const importedCookies = Boolean(req.cookies?.length)
-  const minTier = Math.max(deps.minTier ?? 1, importedCookies ? 3 : req.skipHttp ? 2 : 1) as TierResult["tier"]
+  // Static per-domain cookies (e.g. USER_COOKIES_JSON) are stable across calls: the
+  // session cache may fingerprint the set into its key and replay it on fast tiers.
+  const staticCookies = importedCookies && Boolean(req.staticCookies)
+  const dynamicCookies = importedCookies && !staticCookies
+  const minTier = Math.max(deps.minTier ?? 1, dynamicCookies ? 3 : req.skipHttp ? 2 : 1) as TierResult["tier"]
   const timings: TierResult[] = []
   const domain = extractDomain(req.url)
   const explicitProxy = req.proxy
@@ -321,7 +339,7 @@ async function scrapeWithinBudget(
   requireContentTypeForBody(sanitizedHeaders, Boolean(req.body))
   const proxyAuthorization = deps.trustedProxyHeaders ? sanitizedHeaders?.authorization : undefined
   const privateRequest =
-    importedCookies || Boolean(deps.trustedProxyHeaders && (sanitizedHeaders?.cookie || proxyAuthorization))
+    dynamicCookies || Boolean(deps.trustedProxyHeaders && (sanitizedHeaders?.cookie || proxyAuthorization))
   const browserHeaders = deps.trustedProxyHeaders ? sanitizeHeaders(req.headers) : sanitizedHeaders
   if (deps.trustedProxyHeaders && sanitizedHeaders?.cookie) {
     const secure = new URL(req.url).protocol === "https:"
@@ -481,7 +499,14 @@ async function scrapeWithinBudget(
   // it is also the only chance to pick the right kind of browser for the tiers below.
   const cacheAllowed = !privateRequest && !trustedProxyCa
   const proxyId = explicitProxy ? proxyIdentity(explicitProxy) : undefined
-  const cacheKey = callerProxy ? `proxy:${proxyId}:${domain}` : domain
+  // Namespace the cache key by cookie set so a change to the configured cookies
+  // (USER_COOKIES_JSON) invalidates the cached session without affecting other sets.
+  const cookieFingerprint = staticCookies && req.cookies ? cookieSetFingerprint(req.cookies) : undefined
+  const cacheKey = cookieFingerprint
+    ? `${callerProxy ? `proxy:${proxyId}:${domain}` : domain}:ck${cookieFingerprint}`
+    : callerProxy
+      ? `proxy:${proxyId}:${domain}`
+      : domain
   let session = minTier <= 2 && cacheAllowed ? await deps.loadSession(cacheKey) : undefined
   if (explicitProxy && session?.proxyId !== proxyId) session = undefined
   const sessionProxy = session?.proxyId

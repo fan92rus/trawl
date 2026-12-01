@@ -567,8 +567,11 @@ export async function serveViaScrape(
         maxTier: opts.maxTier,
         maxTimeout: opts.maxTimeout,
         // Per-domain auth cookies (USER_COOKIES_JSON, e.g. rutracker bb_session)
-        // must be present before the browser solves a challenge.
+        // must be present before the browser solves a challenge. They are a stable
+        // configured set (caller cookies travel in headers, not this array), so the
+        // session cache may fingerprint them.
         cookies: withUserCookies(URL.parse(url)?.hostname),
+        staticCookies: true,
         blockedEvidence: true,
       },
       { ...opts.deps, signal, trustedProxyHeaders: true },

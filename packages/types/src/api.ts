@@ -39,6 +39,10 @@ export interface ScrapeRequest {
   maxTier?: 1 | 2 | 3 | 4
   sessionId?: string
   cookies?: InputCookie[]
+  // The `cookies` set is a stable per-domain configuration (e.g. USER_COOKIES_JSON)
+  // rather than per-call state. Allows the session cache to fingerprint the set into
+  // its key and to replay it through the fast tier 1/2 paths.
+  staticCookies?: boolean
   headers?: Record<string, string>
   method?: SupportedMethod
   body?: string

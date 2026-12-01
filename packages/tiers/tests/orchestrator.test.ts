@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import { type BrowserHandle, PoolExhaustedError } from "@trawl/browser"
-import type { TierResult } from "@trawl/types"
+import type { InputCookie, TierResult } from "@trawl/types"
 import { type OrchestratorDeps, ScrapeError, scrape } from "../src/orchestrator"
 import { ProxyPool } from "../src/utils/proxyRotator"
 
@@ -385,3 +385,171 @@ for (const reason of ["anubis-challenge", "cloudflare-challenge"]) {
     expect(result.tier).toBe(2)
   })
 }
+
+describe("static cookie session cache", () => {
+  const cookies: InputCookie[] = [
+    {
+      name: "bb_session",
+      value: "abc",
+      domain: ".example.test",
+      path: "/",
+      expires: -1,
+      httpOnly: false,
+      secure: false,
+    },
+    { name: "bb_pass", value: "def", domain: ".example.test", path: "/", expires: -1, httpOnly: false, secure: false },
+  ]
+
+  test("static cookie set unlocks the session cache with a fingerprinted key", async () => {
+    const keys: string[] = []
+    const result = await scrape(
+      { url: "https://example.test/forum/topic", cookies: [...cookies], staticCookies: true, skipHttp: true },
+      {
+        ...dependencies(1, []),
+        loadSession: async (key: string) => {
+          keys.push(key)
+          return {
+            cookies: [
+              {
+                name: "cf_clearance",
+                value: "x",
+                domain: "example.test",
+                path: "/",
+                expires: -1,
+                httpOnly: false,
+                secure: true,
+              },
+            ],
+            userAgent: "cached-agent",
+            savedAt: 1,
+          }
+        },
+      },
+      {
+        tier2: async () => ({ ...payload, tier: 2 as const, status: "success" as const, durationMs: 1 }),
+      },
+    )
+    expect(result.tier).toBe(2)
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/^example\.test:ck[0-9a-f]{12}$/)
+  })
+
+  test("non-static cookies keep the cache off (private request, tier 3 only)", async () => {
+    let reads = 0
+    const result = await scrape(
+      { url: "https://example.test/", cookies: [{ name: "bb_session", value: "abc", domain: ".example.test" }] },
+      {
+        ...dependencies(1, []),
+        loadSession: async () => {
+          reads++
+          return undefined
+        },
+      },
+      {
+        tier3: async () => ({
+          ...payload,
+          tier: 3 as const,
+          status: "success" as const,
+          durationMs: 1,
+          cookies: [
+            {
+              name: "bb_session",
+              value: "abc",
+              domain: ".example.test",
+              path: "/",
+              expires: -1,
+              httpOnly: false,
+              secure: false,
+            },
+            {
+              name: "bb_pass",
+              value: "def",
+              domain: ".example.test",
+              path: "/",
+              expires: -1,
+              httpOnly: false,
+              secure: false,
+            },
+          ],
+        }),
+      },
+    )
+    expect(result.tier).toBe(3)
+    expect(reads).toBe(0)
+  })
+
+  test("fingerprint is stable across cookie ordering", async () => {
+    const keys: string[] = []
+    const deps = {
+      ...dependencies(1, []),
+      loadSession: async (key: string) => {
+        keys.push(key)
+        return undefined
+      },
+    }
+    const reordered = [{ ...cookies[1] }, { ...cookies[0] }]
+    const fail = async () => ({
+      ...payload,
+      tier: 2 as const,
+      status: "error" as const,
+      durationMs: 1,
+      reason: "session-expired",
+    })
+    await expect(
+      scrape(
+        { url: "https://example.test/", cookies: [...cookies], staticCookies: true, skipHttp: true, maxTier: 2 },
+        deps,
+        { tier2: fail },
+      ),
+    ).rejects.toThrow()
+    await expect(
+      scrape(
+        { url: "https://example.test/", cookies: [...reordered], staticCookies: true, skipHttp: true, maxTier: 2 },
+        deps,
+        { tier2: fail },
+      ),
+    ).rejects.toThrow()
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
+
+  test("changed cookie set changes the cache key", async () => {
+    const keys: string[] = []
+    const deps = {
+      ...dependencies(1, []),
+      loadSession: async (key: string) => {
+        keys.push(key)
+        return undefined
+      },
+    }
+    const fail = async () => ({
+      ...payload,
+      tier: 2 as const,
+      status: "error" as const,
+      durationMs: 1,
+      reason: "session-expired",
+    })
+    await expect(
+      scrape(
+        { url: "https://example.test/", cookies: [...cookies], staticCookies: true, skipHttp: true, maxTier: 2 },
+        deps,
+        { tier2: fail },
+      ),
+    ).rejects.toThrow()
+    await expect(
+      scrape(
+        {
+          url: "https://example.test/",
+          cookies: [{ ...cookies[0], value: "ROTATED" }, cookies[1]],
+          staticCookies: true,
+          skipHttp: true,
+          maxTier: 2,
+        },
+        deps,
+        { tier2: fail },
+      ),
+    ).rejects.toThrow()
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).not.toBe(keys[1])
+  })
+})

@@ -101,8 +101,12 @@ export function v1Route({
         "incoming /v1 request",
       )
       const host = URL.parse(scrapeReq.url)?.hostname
-      scrapeReq.cookies = withUserCookies(host, normalizeRequestCookies(scrapeReq.cookies, host))
+      const callerCookies = normalizeRequestCookies(scrapeReq.cookies, host)
+      scrapeReq.cookies = withUserCookies(host, callerCookies)
       const scrapeRequest = buildScrapeRequestFromFlareSolverr(scrapeReq)
+      // A purely configured (no caller-supplied) cookie set is stable across calls:
+      // allow the session cache to fingerprint it (ScrapeRequest.staticCookies).
+      scrapeRequest.staticCookies = (callerCookies?.length ?? 0) === 0
       let deps = orchestratorDeps()
       const sessionId = scrapeReq.session
       if (!sessionId && !scrapeRequest.proxy && deps.minTier !== 4 && deps.proxyPool?.size) {

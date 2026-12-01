@@ -41,7 +41,11 @@ export function scrapeRoute(
       // Inject configured per-domain auth cookies (USER_COOKIES_JSON, e.g.
       // rutracker bb_session) so browser tiers solve while authenticated.
       const host = URL.parse(req.url)?.hostname
-      req.cookies = withUserCookies(host, normalizeRequestCookies(req.cookies, host))
+      const callerCookies = normalizeRequestCookies(req.cookies, host)
+      req.cookies = withUserCookies(host, callerCookies)
+      // A purely configured (no caller-supplied) cookie set is stable across calls:
+      // allow the session cache to fingerprint it (ScrapeRequest.staticCookies).
+      req.staticCookies = (callerCookies?.length ?? 0) === 0
       const sanitized = { ...req, headers: sanitizeHeaders(req.headers) }
       const orchestratorDeps = deps()
       scraperStarted = true
