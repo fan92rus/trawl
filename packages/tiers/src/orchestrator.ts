@@ -162,9 +162,6 @@ export async function scrape(
 ): Promise<ScrapeResult> {
   const started = Date.now()
   req = { ...req, detectWaf: deps.wafDetectionEnabled !== false && (req.detectWaf ?? Boolean(deps.detectWaf)) }
-  console.log(
-    `[orchestrator] scrape-entry debug: url=${req.url} sessionId=${req.sessionId ?? "-"} staticCookies=${req.staticCookies} cookies=${req.cookies?.length ?? 0}`,
-  )
   const budget = new RequestBudget(req.maxTimeout ?? deps.defaultMaxTimeout ?? 60_000, deps.signal)
   const attempts: TierResult[] = []
   let ownedHandle: BrowserHandle | undefined
@@ -852,14 +849,8 @@ async function scrapeWithinBudget(
       }
       const crossed3 = hasUsablePayload(t3) ? await refuseCrossed(t3.effectiveUrl, t3.userAgent, proxy3) : undefined
       emit(crossed3 ? crossedTiming(t3, crossed3) : t3)
-      console.log(
-        `[orchestrator] post-emit debug: t3.status=${t3.status} usable=${hasUsablePayload(t3)} crossed3=${Boolean(crossed3)} cacheAllowed=${cacheAllowed} staticCookies=${staticCookies}`,
-      )
       if (hasUsablePayload(t3) && !crossed3) {
         const cookies: Cookie[] = t3.cookies ?? []
-        console.log(
-          `[orchestrator] save-gate debug: cacheAllowed=${cacheAllowed} cookies=${cookies.length} cacheKey=${cacheKey} staticCookies=${staticCookies} minTier=${minTier} privateRequest=${privateRequest}`,
-        )
         if (cookies.length > 0 && cacheAllowed) {
           await deps.saveSession(cacheKey, {
             cookies,
